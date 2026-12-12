@@ -37,12 +37,15 @@ export default function App() {
       return;
     }
 
+    setLoading(true);
+
     const { data, error } = await supabase
       .from("products")
       .select("*")
-      .eq("is_active", true);
+      .eq("active", true);
 
     if (error) {
+      console.error("Product loading error:", error);
       setMessage("Products could not be loaded. Database setup needs checking.");
     } else {
       setProducts(data || []);
@@ -58,11 +61,17 @@ export default function App() {
       return;
     }
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("admin_users")
       .select("role")
       .eq("user_id", currentUser.id)
       .maybeSingle();
+
+    if (error) {
+      console.error("Admin check error:", error);
+      setAdmin(false);
+      return;
+    }
 
     setAdmin(data?.role === "admin");
   }
@@ -72,21 +81,35 @@ export default function App() {
 
     if (!supabase) return;
 
-    supabase.auth.getSession().then(({ data }) => {
+    let mounted = true;
+
+    async function getCurrentSession() {
+      const { data } = await supabase.auth.getSession();
+
+      if (!mounted) return;
+
       const currentUser = data.session?.user || null;
       setUser(currentUser);
-      checkAdmin(currentUser);
-    });
+      await checkAdmin(currentUser);
+    }
+
+    getCurrentSession();
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
         const currentUser = session?.user || null;
         setUser(currentUser);
-        checkAdmin(currentUser);
+
+        setTimeout(() => {
+          if (mounted) checkAdmin(currentUser);
+        }, 0);
       }
     );
 
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   async function login(event) {
@@ -108,13 +131,19 @@ export default function App() {
     }
 
     setPage("home");
+    setPassword("");
     setMessage("Signed in successfully.");
   }
 
   async function logout() {
-    if (supabase) await supabase.auth.signOut();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+
     setAdmin(false);
+    setUser(null);
     setPage("home");
+    setMessage("You have signed out.");
   }
 
   function addToCart(product) {
@@ -132,22 +161,25 @@ export default function App() {
       return [...old, { ...product, quantity: 1 }];
     });
 
-    setMessage("Product added to your cart.");
+    setMessage("Product added to your shopping bag.");
   }
 
   function removeFromCart(id) {
     setCart((old) => old.filter((item) => item.id !== id));
+    setMessage("Product removed from your shopping bag.");
   }
 
   const total = cart.reduce(
-    (sum, item) => sum + Number(item.price || 0) * item.quantity,
+    (sum, item) =>
+      sum + Number(item.price || 0) * item.quantity,
     0
   );
 
   const visibleProducts = products.filter((product) => {
     const matchesCategory =
       category === "All" ||
-      String(product.category || "").toLowerCase() === category.toLowerCase();
+      String(product.category || "").toLowerCase() ===
+        category.toLowerCase();
 
     const matchesSearch = String(product.name || "")
       .toLowerCase()
@@ -159,7 +191,10 @@ export default function App() {
   return (
     <div className="app">
       <header className="header">
-        <button className="brand" onClick={() => setPage("home")}>
+        <button
+          className="brand"
+          onClick={() => setPage("home")}
+        >
           THREADORA<span>.</span>
           <small>WEAR YOUR IDENTITY</small>
         </button>
@@ -167,27 +202,52 @@ export default function App() {
         <nav className="navigation">
           <button onClick={() => setPage("home")}>HOME</button>
           <button onClick={() => setPage("shop")}>SHOP</button>
-          <button onClick={() => { setCategory("Men"); setPage("shop"); }}>
+
+          <button
+            onClick={() => {
+              setCategory("Men");
+              setPage("shop");
+            }}
+          >
             MEN
           </button>
-          <button onClick={() => { setCategory("Women"); setPage("shop"); }}>
+
+          <button
+            onClick={() => {
+              setCategory("Women");
+              setPage("shop");
+            }}
+          >
             WOMEN
           </button>
-          <button onClick={() => setPage("about")}>ABOUT</button>
+
+          <button onClick={() => setPage("about")}>
+            ABOUT
+          </button>
         </nav>
 
         <div className="header-actions">
           <button onClick={() => setPage("cart")}>
-            BAG ({cart.reduce((sum, item) => sum + item.quantity, 0)})
+            BAG (
+            {cart.reduce(
+              (sum, item) => sum + item.quantity,
+              0
+            )}
+            )
           </button>
-          <button onClick={() => setPage("account")}>ACCOUNT</button>
+
+          <button onClick={() => setPage("account")}>
+            ACCOUNT
+          </button>
         </div>
       </header>
 
       {message && (
         <div className="notice">
           {message}
-          <button onClick={() => setMessage("")}>×</button>
+          <button onClick={() => setMessage("")}>
+            ×
+          </button>
         </div>
       )}
 
@@ -196,48 +256,77 @@ export default function App() {
           <>
             <section className="hero">
               <div className="hero-content">
-                <p className="eyebrow">THE NEW STANDARD OF STYLE</p>
-                <h1>WEAR YOUR<br />IDENTITY.</h1>
+                <p className="eyebrow">
+                  THE NEW STANDARD OF STYLE
+                </p>
+
+                <h1>
+                  WEAR YOUR
+                  <br />
+                  IDENTITY.
+                </h1>
+
                 <p>
                   Discover a world of contemporary fashion.
                   Find the pieces that express who you are.
                 </p>
-                <button className="gold-button" onClick={() => setPage("shop")}>
+
+                <button
+                  className="gold-button"
+                  onClick={() => setPage("shop")}
+                >
                   EXPLORE COLLECTION
                 </button>
               </div>
             </section>
 
             <section className="intro">
-              <p className="eyebrow">DISCOVER THREADORA</p>
+              <p className="eyebrow">
+                DISCOVER THREADORA
+              </p>
+
               <h2>STYLE IS PERSONAL.</h2>
+
               <p>
-                A contemporary fashion destination for men and women
-                in Pakistan.
+                A contemporary fashion destination for men
+                and women in Pakistan.
               </p>
             </section>
 
             <section className="collection-section">
               <div className="section-title">
-                <p className="eyebrow">EXPLORE YOUR STYLE</p>
+                <p className="eyebrow">
+                  EXPLORE YOUR STYLE
+                </p>
+
                 <h2>OUR COLLECTIONS</h2>
               </div>
 
               <div className="collection-grid">
-                <button className="collection men" onClick={() => {
-                  setCategory("Men");
-                  setPage("shop");
-                }}>
+                <button
+                  className="collection men"
+                  onClick={() => {
+                    setCategory("Men");
+                    setPage("shop");
+                  }}
+                >
                   <span>MEN</span>
-                  <small>EXPLORE COLLECTION →</small>
+                  <small>
+                    EXPLORE COLLECTION →
+                  </small>
                 </button>
 
-                <button className="collection women" onClick={() => {
-                  setCategory("Women");
-                  setPage("shop");
-                }}>
+                <button
+                  className="collection women"
+                  onClick={() => {
+                    setCategory("Women");
+                    setPage("shop");
+                  }}
+                >
                   <span>WOMEN</span>
-                  <small>EXPLORE COLLECTION →</small>
+                  <small>
+                    EXPLORE COLLECTION →
+                  </small>
                 </button>
               </div>
             </section>
@@ -254,7 +343,10 @@ export default function App() {
         {page === "shop" && (
           <section className="page-section">
             <div className="section-title">
-              <p className="eyebrow">THE THREADORA EDIT</p>
+              <p className="eyebrow">
+                THE THREADORA EDIT
+              </p>
+
               <h2>OUR STORE</h2>
             </div>
 
@@ -262,14 +354,18 @@ export default function App() {
               className="search"
               placeholder="Search products..."
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) =>
+                setSearch(event.target.value)
+              }
             />
 
             <div className="filters">
               {["All", "Men", "Women"].map((item) => (
                 <button
                   key={item}
-                  className={category === item ? "selected" : ""}
+                  className={
+                    category === item ? "selected" : ""
+                  }
                   onClick={() => setCategory(item)}
                 >
                   {item}
@@ -289,17 +385,25 @@ export default function App() {
         {page === "cart" && (
           <section className="page-section narrow">
             <p className="eyebrow">YOUR SELECTION</p>
+
             <h2>SHOPPING BAG</h2>
 
-            {cart.length === 0 && <p>Your shopping bag is empty.</p>}
+            {cart.length === 0 && (
+              <p>Your shopping bag is empty.</p>
+            )}
 
             {cart.map((item) => (
               <div className="cart-line" key={item.id}>
                 <div>
                   <strong>{item.name}</strong>
-                  <p>{money(item.price)} × {item.quantity}</p>
+                  <p>
+                    {money(item.price)} × {item.quantity}
+                  </p>
                 </div>
-                <button onClick={() => removeFromCart(item.id)}>
+
+                <button
+                  onClick={() => removeFromCart(item.id)}
+                >
                   REMOVE
                 </button>
               </div>
@@ -313,9 +417,11 @@ export default function App() {
             <button
               className="gold-button"
               disabled={cart.length === 0}
-              onClick={() => setMessage(
-                "Secure checkout and order submission will be enabled after backend setup."
-              )}
+              onClick={() =>
+                setMessage(
+                  "Secure checkout and order submission will be enabled after backend setup."
+                )
+              }
             >
               CONTINUE TO CHECKOUT
             </button>
@@ -324,38 +430,65 @@ export default function App() {
 
         {page === "account" && (
           <section className="page-section narrow">
-            <p className="eyebrow">YOUR THREADORA ACCOUNT</p>
+            <p className="eyebrow">
+              YOUR THREADORA ACCOUNT
+            </p>
+
             <h2>ACCOUNT LOGIN</h2>
 
             {!user ? (
-              <form className="login-form" onSubmit={login}>
+              <form
+                className="login-form"
+                onSubmit={login}
+              >
                 <label>Email address</label>
+
                 <input
                   type="email"
                   required
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) =>
+                    setEmail(event.target.value)
+                  }
                 />
 
                 <label>Password</label>
+
                 <input
                   type="password"
                   required
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) =>
+                    setPassword(event.target.value)
+                  }
                 />
 
-                <button className="gold-button">SIGN IN</button>
+                <button className="gold-button">
+                  SIGN IN
+                </button>
               </form>
             ) : (
               <>
                 <p>Signed in as {user.email}</p>
-                <p>{admin ? "Administrator access detected." : "Customer account."}</p>
-                <button className="gold-button" onClick={logout}>
+
+                <p>
+                  {admin
+                    ? "Administrator access detected."
+                    : "Customer account."}
+                </p>
+
+                <button
+                  className="gold-button"
+                  onClick={logout}
+                >
                   SIGN OUT
                 </button>
+
                 {admin && (
-                  <button className="outline-button" onClick={() => setPage("admin")}>
+                  <button
+                    className="outline-button"
+                    onClick={() => setPage("admin")}
+                  >
                     OPEN ADMIN PANEL
                   </button>
                 )}
@@ -366,16 +499,33 @@ export default function App() {
 
         {page === "admin" && (
           <section className="page-section narrow">
-            <p className="eyebrow">PRIVATE MANAGEMENT</p>
+            <p className="eyebrow">
+              PRIVATE MANAGEMENT
+            </p>
+
             <h2>THREADORA ADMIN</h2>
 
             {!admin ? (
-              <p>Administrator access is required to view this area.</p>
+              <p>
+                Administrator access is required to view
+                this area.
+              </p>
             ) : (
               <>
-                <p>You are signed in with administrator access.</p>
-                <p>Product management and other management tools will be connected after the database schema and permissions are verified.</p>
-                <button className="outline-button" onClick={loadProducts}>
+                <p>
+                  You are signed in with administrator
+                  access.
+                </p>
+
+                <p>
+                  Product management and other management
+                  tools still need to be implemented.
+                </p>
+
+                <button
+                  className="outline-button"
+                  onClick={loadProducts}
+                >
                   REFRESH STORE PRODUCTS
                 </button>
               </>
@@ -386,60 +536,106 @@ export default function App() {
         {page === "about" && (
           <section className="page-section narrow">
             <p className="eyebrow">OUR STORY</p>
+
             <h2>MORE THAN FASHION.</h2>
+
             <p>
-              THREADORA is a fashion destination built around individuality,
-              contemporary style and personal expression.
+              THREADORA is a fashion destination built
+              around individuality, contemporary style
+              and personal expression.
             </p>
+
             <p>WEAR YOUR IDENTITY.</p>
           </section>
         )}
       </main>
 
       <footer className="footer">
-        <h2>THREADORA<span>.</span></h2>
+        <h2>
+          THREADORA<span>.</span>
+        </h2>
+
         <p>WEAR YOUR IDENTITY.</p>
+
         <div>
-          <button onClick={() => setPage("home")}>HOME</button>
-          <button onClick={() => setPage("shop")}>SHOP</button>
-          <button onClick={() => setPage("about")}>ABOUT</button>
+          <button onClick={() => setPage("home")}>
+            HOME
+          </button>
+
+          <button onClick={() => setPage("shop")}>
+            SHOP
+          </button>
+
+          <button onClick={() => setPage("about")}>
+            ABOUT
+          </button>
         </div>
-        <small>© {new Date().getFullYear()} THREADORA. ALL RIGHTS RESERVED.</small>
+
+        <small>
+          © {new Date().getFullYear()} THREADORA.
+          ALL RIGHTS RESERVED.
+        </small>
       </footer>
     </div>
   );
 }
 
-function ProductSection({ products, loading, addToCart, setPage }) {
+function ProductSection({
+  products,
+  loading,
+  addToCart,
+  setPage
+}) {
   return (
     <section className="product-section">
       <div className="section-title">
-        <p className="eyebrow">CURATED FOR YOU</p>
+        <p className="eyebrow">
+          CURATED FOR YOU
+        </p>
+
         <h2>FEATURED PRODUCTS</h2>
       </div>
 
       {loading ? (
-        <p className="empty-state">Loading store...</p>
+        <p className="empty-state">
+          Loading store...
+        </p>
       ) : products.length === 0 ? (
         <div className="empty-state">
           <h3>OUR COLLECTION IS COMING SOON.</h3>
+
           <p>
             THREADORA has no published products yet.
-            New collections will appear here when added through the store management system.
+            New collections will appear here when added
+            through the store management system.
           </p>
         </div>
       ) : (
         <div className="product-grid">
           {products.map((product) => (
-            <article className="product-card" key={product.id}>
+            <article
+              className="product-card"
+              key={product.id}
+            >
               {product.image_url && (
-                <img src={product.image_url} alt={product.name} />
+                <img
+                  src={product.image_url}
+                  alt={product.name}
+                />
               )}
+
               <div className="product-details">
                 <p>{product.category}</p>
+
                 <h3>{product.name}</h3>
-                <strong>{money(product.price)}</strong>
-                <button onClick={() => addToCart(product)}>
+
+                <strong>
+                  {money(product.price)}
+                </strong>
+
+                <button
+                  onClick={() => addToCart(product)}
+                >
                   ADD TO BAG
                 </button>
               </div>
@@ -448,7 +644,10 @@ function ProductSection({ products, loading, addToCart, setPage }) {
         </div>
       )}
 
-      <button className="outline-button" onClick={() => setPage("shop")}>
+      <button
+        className="outline-button"
+        onClick={() => setPage("shop")}
+      >
         VIEW ALL PRODUCTS
       </button>
     </section>
